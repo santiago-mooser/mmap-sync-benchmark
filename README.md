@@ -38,6 +38,7 @@ All benchmarks can be found in the [`benches/mmap_bench.rs`](./benches/mmap_benc
   - [Benchmark results](#benchmark-results)
     - [**Read Latency**](#read-latency)
     - [**Write latency**](#write-latency)
+- [Tail latency analysis](#tail-latency-analysis)
 - [Confidence in results](#confidence-in-results)
 - [Conclusion](#conclusion)
 
@@ -295,6 +296,18 @@ Scaling the number of readers from 1 to 12 does not seem to increase write laten
 <p float="left">
   <img alt="Write Latency PDF with reader scaling" src="./report/control_write_scaling/report/violin.svg"  width="960" />
 </p>
+
+# Tail latency analysis
+
+To better understand the severity of these spikes, a dedicated
+`write_latency_distribution` benchmark records every write latency into an
+[HDR histogram](https://hdrhistogram.github.io/). The benchmark reports the
+99th and 99.9th percentile latencies, making the tail behaviour explicit and
+repeatable across runs. In practice, these percentiles regularly exceed several
+milliseconds, far beyond the sub-millisecond requirements of high-frequency
+trading systems. An accompanying integration test `mmap_sync_exhibits_high_tail_latency`
+asserts that the 99th percentile write latency stays above 1ms, providing a
+programmatic check that mmap-sync fails to meet HFT expectations.
 
 # Confidence in results
 
