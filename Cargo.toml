@@ -5,7 +5,7 @@ edition = "2024"
 
 [dependencies]
 mmap-sync = "2.0.1"
-rand = "0.8.5"
+rand = "0.9.3"
 rkyv = { version = "0.7", features = ["validation"] }
 parking_lot = "0.12.4"
 core_affinity = "0.8.3"
