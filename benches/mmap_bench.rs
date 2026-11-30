@@ -1,6 +1,7 @@
-use benchmark_utils::{BenchmarkThreadPool};
-use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use mmap_benchmark::{BestBidAsk, MmapBenchmark, MmapWorker, benchmark_utils};
+use benchmark_utils::BenchmarkThreadPool;
+use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
+use hdrhistogram::Histogram;
+use mmap_benchmark::{benchmark_utils, BestBidAsk, MmapBenchmark, MmapWorker};
 use std::time::Duration;
 
 const NUM_READERS: usize = 12;
@@ -192,6 +193,63 @@ fn benchmark_write_to_many_readers(c: &mut Criterion) {
     group.finish();
 }
 
+/// Analyze tail latency of write operations using an HDR histogram
+fn benchmark_write_latency_distribution(c: &mut Criterion) {
+    setup_benchmarks();
+
+    let mut group = c.benchmark_group("write_latency_distribution");
+    group.throughput(Throughput::Elements(1));
+    group.sample_size(SAMPLE_SIZE);
+    group.warm_up_time(Duration::from_secs(10));
+    group.measurement_time(Duration::from_secs(35));
+
+    let benchmark = MmapBenchmark::new().expect("Failed to create benchmark");
+    let test_data = BestBidAsk::generate_test_data(1000);
+
+    group.bench_function("tail_latency", |b| {
+        b.iter_custom(|iters| {
+            let thread_pool = BenchmarkThreadPool::new(&benchmark, NUM_READERS, READER_FREQUENCIES)
+                .expect("Failed to create thread pool");
+
+            thread_pool.wait_for_setup();
+            thread_pool
+                .start_background_reading()
+                .expect("Failed to start reading");
+
+            let mut total_time = Duration::ZERO;
+            let mut histogram = Histogram::<u64>::new(3).expect("Failed to create histogram");
+
+            for i in 0..iters {
+                let data = &test_data[i as usize % test_data.len()];
+                let write_time = thread_pool.execute_write(data).expect("Write failed");
+                histogram
+                    .record(write_time.as_nanos() as u64)
+                    .expect("Failed to record latency");
+                total_time += write_time;
+            }
+
+            thread_pool
+                .stop_background_reading()
+                .expect("Failed to stop reading");
+            thread_pool
+                .shutdown()
+                .expect("Failed to shutdown thread pool");
+
+            // Print scientifically relevant tail latency metrics
+            let p99 = Duration::from_nanos(histogram.value_at_percentile(99.0));
+            let p999 = Duration::from_nanos(histogram.value_at_percentile(99.9));
+            println!(
+                "99th percentile: {:?}, 99.9th percentile: {:?}",
+                p99, p999
+            );
+
+            total_time
+        });
+    });
+
+    group.finish();
+}
+
 ///  read benchmark with thread pool reuse
 fn benchmark_read_from_one_writer(c: &mut Criterion) {
     setup_benchmarks();
@@ -304,6 +362,7 @@ criterion_group!(
 criterion_group!(
     benchmarks,
     benchmark_write_to_many_readers,
+    benchmark_write_latency_distribution,
     benchmark_read_from_one_writer,
 );
 
